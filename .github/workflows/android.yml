@@ -62,8 +62,19 @@ jobs:
           sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' 2>&1 | tail -20
           sdkmanager --list_installed
 
+      # Отчёт о компиляции/тестах нужен и при падении: логи шагов иногда недоступны через API.
       - name: Unit tests (JVM)
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
+      - name: Upload test & compile reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            android/app/build/reports/**
+            android/app/build/test-results/**
+            android/build/reports/**
+          if-no-files-found: ignore
 
       - name: Debug APK
         run: ./gradlew --no-daemon assembleDebug
