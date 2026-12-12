@@ -70,7 +70,7 @@ class MemoryProxyClient {
         emit(streamBlocking(settings, messages, model, system, temperature, maxTokens, onDelta))
     }.flowOn(Dispatchers.IO)
 
-    private fun streamBlocking(
+    private suspend fun streamBlocking(
         settings: ConnectionSettings,
         messages: List<ChatMessage>,
         model: String,

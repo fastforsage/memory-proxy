@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ru.memoryproxy.chat.R
+import ru.memoryproxy.chat.data.Store
 import ru.memoryproxy.chat.net.ConnectionSettings
 import ru.memoryproxy.chat.net.GenerationSettings
 import java.util.Locale
@@ -260,7 +261,7 @@ fun SettingsDialog(
                 OutlinedButton(
                     onClick = {
                         onReset()
-                        proxy = ru.memoryproxy.chat.data.Store.BuildDefaults.BASE_URL
+                        proxy = Store.BuildDefaults.BASE_URL
                         key = ""
                         model = ""
                     },

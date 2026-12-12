@@ -312,6 +312,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return if (t.length > 48) t.take(47) + "…" else t.ifEmpty { "Новый чат" }
     }
 
+    /** Записать чат целиком (новое сообщение пользователя и т.п.) и сразу сохранить на диск. */
+    private fun persist(chat: Store.Chat) {
+        _state.update { st -> st.copy(chats = st.chats.map { if (it.id == chat.id) chat else it }) }
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch { store.saveChats(_state.value.chats) }
+    }
+
     /** Изменить активный чат и сохранить (с дебаунсом: стрим приходит кусками). */
     private fun mutateActive(block: (Store.Chat, MutableList<ChatMessage>) -> Store.Chat) {
         val current = _state.value

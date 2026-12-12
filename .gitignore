@@ -5,9 +5,9 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# Data / model
-data/
-model/
+# Data / model (только в корне репозитория: android/.../data/ — это код)
+/data/
+/model/
 *.db
 *.sqlite
 *.db-shm

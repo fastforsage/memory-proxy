@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.memoryproxy.chat.R
+import ru.memoryproxy.chat.data.Store
 import ru.memoryproxy.chat.net.ChatMessage
 import ru.memoryproxy.chat.net.GenerationSettings
 import ru.memoryproxy.chat.net.Role
@@ -246,7 +247,7 @@ fun ChatScreen(
 // ─────────── боковое меню с чатами ───────────
 @Composable
 private fun ChatsDrawer(
-    chats: List<ru.memoryproxy.chat.data.Store.Chat>,
+    chats: List<Store.Chat>,
     activeId: String,
     busy: Boolean,
     onNewChat: () -> Unit,
