@@ -31,6 +31,12 @@ const document = {
 const setInterval = () => 0;
 const confirm = () => true;
 const navigator = { clipboard: { writeText: async () => {} } };
+const window = {
+  isSecureContext: false,
+  addEventListener: noop,
+  matchMedia: () => ({ matches: false, addEventListener: noop }),
+};
+const URLSearchParams = Map;
 `;
 const sandbox = stubs + src.replace(/\ninit\(\);\s*$/, '\n') +
   '\nmodule.exports = { renderMarkdown, stripThink, buildRequestMessages, titleFrom, inlineMd };\n';

@@ -1,16 +1,35 @@
 {
-  "name": "memory-proxy chat",
-  "short_name": "memproxy",
+  "name": "memory-proxy — чат с долгой памятью",
+  "short_name": "memory-proxy",
+  "description": "Чат с локальной моделью и долговременной памятью. Бесконечный разговор: старые ходы сжимает прокси.",
+  "id": "/chat",
   "start_url": "/chat",
+  "scope": "/chat",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
   "background_color": "#0f1115",
-  "theme_color": "#0f1115",
+  "theme_color": "#151922",
+  "lang": "ru",
+  "dir": "ltr",
+  "categories": ["productivity", "utilities"],
   "icons": [
+    { "src": "/chat/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/chat/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/chat/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%230f1115'/><text x='256' y='370' font-size='300' text-anchor='middle'>%F0%9F%A7%A0</text></svg>",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any"
+      "name": "Новый чат",
+      "short_name": "Новый чат",
+      "url": "/chat?new=1",
+      "icons": [{ "src": "/chat/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Что я помню",
+      "short_name": "/facts",
+      "url": "/chat?say=%2Ffacts",
+      "icons": [{ "src": "/chat/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }

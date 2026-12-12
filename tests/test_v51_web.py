@@ -219,8 +219,50 @@ def test_chat_page_has_settings_and_infinite_mode(ctx):
     for expected in ('id="dlg-settings"', 'id="set-backend"', 'id="set-model"', 'id="set-infinite"',
                      'id="set-autocontinue"', 'id="input"', 'id="messages"'):
         assert expected in page, expected
+    assert 'id="btn-install"' in page
     js = ctx.client.get("/chat/app.js").text
     # режим бесконечного чата отправляет всю историю, без «окна последних ходов»
     assert "CFG.infinite" in js and "buildRequestMessages" in js
     # рассуждения модели не показываются и не портят разметку
     assert "stripThink" in js
+
+
+# ─── PWA: установка на Android ───
+def test_pwa_manifest_and_icons(ctx):
+    m = ctx.client.get("/chat/manifest.webmanifest").json()
+    assert m["start_url"] == "/chat" and m["display"] == "standalone" and m["scope"] == "/chat"
+    purposes = {i["purpose"] for i in m["icons"]}
+    assert purposes == {"any", "maskable"}
+    for icon in m["icons"]:
+        r = ctx.client.get(icon["src"])
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png", icon["src"]
+        assert len(r.content) > 500
+    assert ctx.client.get("/chat/icons/apple-touch-icon.png").status_code == 200
+    assert ctx.client.get("/chat/icons/favicon-32.png").status_code == 200
+
+
+def test_service_worker_is_served_for_chat_scope(ctx):
+    r = ctx.client.get("/chat/sw.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+    assert r.headers["service-worker-allowed"] == "/chat"
+    assert "no-cache" in r.headers["cache-control"]
+    assert "/v1/" in r.text and "skipWaiting" in r.text      # API не кэшируется, обновление управляемое
+
+
+def test_chat_page_references_pwa(ctx):
+    page = ctx.client.get("/chat").text
+    assert 'rel="manifest"' in page and "apple-touch-icon" in page and 'name="theme-color"' in page
+    assert "/chat/icons/icon-192.png" in ctx.client.get("/chat/manifest.webmanifest").text
+
+
+def test_pwa_disabled_with_web_ui(make_ctx):
+    c = make_ctx(WEB_UI="0")
+    assert c.client.get("/chat/sw.js").status_code == 404
+    assert c.client.get("/chat/manifest.webmanifest").status_code == 404
+
+
+def test_launch_shortcut_params_do_not_break_page(ctx):
+    """Манифест открывает /chat?new=1 и /chat?say=/facts — страница отдаётся как обычно."""
+    for q in ("?new=1", "?say=%2Ffacts"):
+        r = ctx.client.get("/chat" + q)
+        assert r.status_code == 200 and 'id="input"' in r.text

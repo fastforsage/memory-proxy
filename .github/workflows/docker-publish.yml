@@ -87,6 +87,9 @@ jobs:
           # встроенный веб-чат: страница, ассеты и конфиг (без ключа — только конфиг)
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat)" = 200
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat/app.js)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat/sw.js)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat/icons/icon-192.png)" = 200
+          curl -fsS http://localhost:8081/chat/manifest.webmanifest | grep -q '"display": "standalone"'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/api/web/models)" = 401
           curl -fsS http://localhost:8081/api/web/config | grep -q '"web_ui":true'
           # manage.py есть в образе и видит базу (context.py тоже в образе — иначе прокси бы не стартовал)

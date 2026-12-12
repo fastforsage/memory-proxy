@@ -808,7 +808,55 @@ function applyTheme() {
   document.documentElement.dataset.theme = CFG.theme || 'auto';
 }
 
+// ─────────────────────────── установка как приложение (PWA) ───────────────────────────
+let installPrompt = null;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();                       // не показываем мини-баннер Chrome, предлагаем своё
+  installPrompt = e;
+  $('#btn-install').hidden = false;
+});
+
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  $('#btn-install').hidden = true;
+  toast('Приложение установлено');
+});
+
+$('#btn-install').addEventListener('click', async () => {
+  if (!installPrompt) { toast('Откройте меню браузера → «Установить приложение»', true); return; }
+  installPrompt.prompt();
+  const { outcome } = await installPrompt.userChoice;
+  if (outcome === 'accepted') { $('#btn-install').hidden = true; }
+  installPrompt = null;
+});
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/chat/sw.js', { scope: '/chat' })
+      .then((reg) => {
+        // новая версия оболочки — не перезагружаем страницу под пользователем, просто сообщаем
+        reg.addEventListener('updatefound', () => {
+          const sw = reg.installing;
+          if (!sw) return;
+          sw.addEventListener('statechange', () => {
+            if (sw.state === 'installed' && navigator.serviceWorker.controller) toast('Обновление готово — перезагрузите страницу');
+          });
+        });
+      })
+      .catch(() => { /* без service worker чат работает как обычная страница */ });
+  });
+}
+
 // ─────────────────────────── старт ───────────────────────────
+function handleLaunchParams() {
+  const p = new URLSearchParams(location.search);
+  if (p.has('new')) createChat();
+  const say = p.get('say');
+  if (say) { $('#input').value = say; autosize(); }
+  if (p.has('new') || say) history.replaceState(null, '', '/chat');
+}
+
 function init() {
   applyTheme();
   loadChats();
@@ -816,6 +864,7 @@ function init() {
     chats.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     activeId = chats[0].id;
   }
+  handleLaunchParams();
   renderChatList();
   renderMessages();
   renderBadges();

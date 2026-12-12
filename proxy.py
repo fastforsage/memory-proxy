@@ -2104,6 +2104,14 @@ async def web_manifest():
     _web_ready()
     return FileResponse(os.path.join(CHAT_UI_DIR, "manifest.webmanifest"), media_type="application/manifest+json")
 
+@app.get("/chat/sw.js")
+async def web_service_worker():
+    """Service worker должен лежать в области /chat и отдаваться с javascript-типом.
+    no-cache: браузер обязан перепроверять его при каждом обновлении оболочки."""
+    _web_ready()
+    return FileResponse(os.path.join(CHAT_UI_DIR, "sw.js"), media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/chat"})
+
 @app.get("/chat/{name:path}")
 async def web_assets(name: str):
     _web_ready()

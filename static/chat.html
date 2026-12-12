@@ -5,8 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>memory-proxy — чат</title>
 <meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#151922">
+<meta name="description" content="Чат с локальной моделью и долговременной памятью. Бесконечный разговор: старые ходы сжимает прокси.">
+<!-- устанавливается на Android как приложение (Chrome → «Установить приложение» / «На главный экран») -->
 <link rel="manifest" href="/chat/manifest.webmanifest">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🧠</text></svg>">
+<link rel="icon" type="image/png" sizes="32x32" href="/chat/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="/chat/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="memory-proxy">
 <link rel="stylesheet" href="/chat/style.css">
 </head>
 <body>
@@ -33,6 +41,7 @@
       <button class="sidebar-link" id="btn-settings">⚙️ Настройки</button>
       <button class="sidebar-link" id="btn-help">📖 Команды</button>
       <button class="sidebar-link" id="btn-export">⬇️ Экспорт чата</button>
+      <button class="sidebar-link" id="btn-install" hidden>📱 Установить приложение</button>
     </div>
   </aside>
 
