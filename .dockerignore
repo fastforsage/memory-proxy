@@ -13,6 +13,8 @@ __pycache__/
 .idea/
 *.md
 tests/
+# Android-проект собирается отдельно (Gradle + GitHub Actions), в образ прокси не нужен
+android/
 *.log
 .env
 .github/

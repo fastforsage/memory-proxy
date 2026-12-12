@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- memory-proxy обычно живёт на домашнем сервере по http:// без TLS.
+     Разрешаем cleartext всему приложению: адрес задаёт сам пользователь в настройках,
+     ограничивать его списком доменов бессмысленно (меняется IP в локальной сети).
+     Для доступа из интернета используйте HTTPS через reverse-proxy. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

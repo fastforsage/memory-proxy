@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">memory-proxy</string>
+
+    <string name="new_chat">Новый чат</string>
+    <string name="chat_title">Чат</string>
+    <string name="send">Отправить</string>
+    <string name="stop">Остановить</string>
+    <string name="settings">Настройки</string>
+    <string name="close">Закрыть</string>
+    <string name="copy">Копировать</string>
+    <string name="regenerate">Перегенерировать</string>
+    <string name="delete_message">Удалить</string>
+    <string name="delete_chat">Удалить чат</string>
+    <string name="copied">Скопировано</string>
+    <string name="chats">Чаты</string>
+    <string name="chats_count">чатов: %1$d</string>
+    <string name="no_chats">Пока пусто. Начните разговор.</string>
+
+    <string name="input_hint">Напишите сообщение…  (/ — команды памяти)</string>
+    <string name="hint_infinite">∞ вся история, сжатие на прокси</string>
+    <string name="hint_window">в модель уходят последние %1$d ходов</string>
+
+    <string name="status_unknown">проверяю…</string>
+    <string name="status_ok">подключено</string>
+    <string name="status_no_model">модель недоступна</string>
+    <string name="status_no_proxy">прокси недоступен</string>
+    <string name="status_need_key">нужен API-ключ</string>
+
+    <string name="err_need_key">Прокси требует API-ключ. Откройте настройки и вставьте его.</string>
+    <string name="err_backend">Модель недоступна. Проверьте адрес бэкенда в настройках.</string>
+    <string name="err_no_connection">Нет связи с прокси. Проверьте адрес и сеть.</string>
+    <string name="retry">Повторить</string>
+    <string name="error_prefix">⚠️ </string>
+
+    <string name="empty_title">Чат с долгой памятью</string>
+    <string name="empty_text">Прокси запоминает факты о вас и подставляет их в следующие ответы, а режим «∞ память» держит разговор сколь угодно долгим.</string>
+    <string name="suggestion_facts">/facts — что ты обо мне помнишь?</string>
+    <string name="suggestion_help">Как подключить Open WebUI?</string>
+
+    <string name="settings_connection">Подключение к прокси</string>
+    <string name="settings_connection_hint">Адрес этого прокси и ключ доступа. Ключ хранится только на телефоне.</string>
+    <string name="settings_proxy">Адрес прокси</string>
+    <string name="settings_key">API-ключ</string>
+    <string name="settings_backend">Бэкенд модели</string>
+    <string name="settings_backend_hint">Запросы прокси отправляет на этот адрес. Пусто — взять из LLAMA_URL.</string>
+    <string name="settings_backend_apply">Применить на сервере</string>
+    <string name="settings_backend_applied">сохранено</string>
+    <string name="settings_backend_locked">изменение на сервере выключено</string>
+    <string name="settings_model">Модель</string>
+    <string name="settings_model_empty">модели не найдены</string>
+    <string name="settings_refresh_models">Обновить список</string>
+    <string name="settings_temperature">Температура</string>
+    <string name="settings_max_tokens">Лимит ответа, токенов</string>
+    <string name="settings_system">System prompt (необязательно)</string>
+    <string name="settings_infinite">Бесконечный чат</string>
+    <string name="settings_infinite_hint">Отправлять всю историю: прокси сам сжимает старую часть в саммари и держит память.</string>
+    <string name="settings_autocontinue">Автопродолжение</string>
+    <string name="settings_autocontinue_hint">Если ответ оборвался по лимиту токенов — продолжить генерацию.</string>
+    <string name="settings_window">Показывать последних ходов</string>
+    <string name="settings_window_hint">Используется, только когда «бесконечный чат» выключен.</string>
+    <string name="settings_theme">Тема</string>
+    <string name="theme_auto">Как в системе</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="settings_reset">Сбросить настройки</string>
+    <string name="done">Готово</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+
+    <string name="help_title">Команды памяти</string>
+    <string name="help_text">Команда должна занимать всё сообщение. Ответ даёт прокси, в память он не пишется.</string>
+
+    <string name="msg_you">Вы</string>
+    <string name="msg_model">Модель</string>
+    <string name="continued_tag">продолжение</string>
+    <string name="cut_tag">обрезано, лимит токенов</string>
+    <string name="stopped_tag">остановлено</string>
+    <string name="export_chat">Поделиться чатом</string>
+    <string name="blank_title">Новый чат</string>
+</resources>

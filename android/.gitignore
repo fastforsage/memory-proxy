@@ -1,0 +1,14 @@
+# Gradle / сборка
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+
+# Подпись — никогда в git
+keystore.properties
+*.jks
+*.keystore

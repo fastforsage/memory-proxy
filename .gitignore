@@ -23,3 +23,12 @@ model/
 .idea/
 *.swp
 .DS_Store
+
+# Android (сборка Gradle, локальный SDK, подпись)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore

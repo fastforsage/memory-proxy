@@ -19,6 +19,7 @@ Everything runs locally: one SQLite database, an embedding model on the CPU, no 
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Web chat](#web-chat)
+- [Android](#android)
 - [Connecting clients](#connecting-clients)
 - [Connecting backends](#connecting-backends)
 - [Configuration](#configuration)
@@ -133,6 +134,61 @@ What it does:
 The backend URL may be short: `http://host.docker.internal:11434/v1` is completed to `…/v1/chat/completions`.
 
 > The web chat talks to the same proxy, so `Host`/`ALLOWED_HOSTS` checks and the API key apply as usual. `/api/web/*` requests from another origin (`Origin` not matching the proxy address) are rejected. When opening the chat from a host other than `localhost`, add that name to `MEMORY_PROXY_ALLOWED_HOSTS`.
+
+---
+
+## Android
+
+There are two ways to use the memory from a phone.
+
+### 1. Install the web chat as an app (PWA)
+
+Nothing to build. Open `http://<server address>:8081/chat` in Chrome on Android → menu →
+**"Install app"** (or the "📱 Install app" button in the chat's side menu). You get an icon on the
+home screen, the chat opens without an address bar, and the shell is cached (with no network you see
+a clear message instead of Chrome's error page). Only the chat files are cached: `/v1/*` and
+`/api/*` always go to the network, so model answers and settings never go stale.
+
+On iOS it is the same: Share → "Add to Home Screen".
+
+### 2. Native app (Kotlin + Compose)
+
+The project lives in [`android/`](android/); the APK is built by Gradle or GitHub Actions
+(`.github/workflows/android.yml`), and the ready file is in the run's artifacts.
+
+```bash
+cd android
+./gradlew assembleDebug                     # app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+# default server address (can be changed in the app):
+./gradlew assembleDebug -PmpBaseUrl=http://192.168.1.10:8081
+```
+
+What it does: streamed answers, infinite chat (whole history → compression on the proxy) and
+auto-continue, like the web chat; model picker from `/v1/models`; proxy URL and API key in the
+settings; memory slash commands; chat list and local history (DataStore); Markdown with code blocks
+and without `<think>`; dark/light theme. Release signing uses `android/keystore.properties`
+(not in git).
+
+**Connecting from a phone.** By default the proxy port is published as `127.0.0.1:8081`, visible only
+on the server itself. To let the phone reach it, publish the port to the local network and allow the
+host name/IP:
+
+```yaml
+# docker-compose.yml
+services:
+  memory-proxy:
+    ports:
+      - "8081:8081"                 # was 127.0.0.1:8081:8081
+```
+
+```dotenv
+# .env
+MEMORY_PROXY_ALLOWED_HOSTS=localhost,127.0.0.1,host.docker.internal,memory-proxy,192.168.1.10
+```
+
+Do not expose the proxy to the internet: without TLS behind a reverse proxy the port must stay inside
+the home network.
 
 ---
 
@@ -586,7 +642,8 @@ docker build -t memory-proxy:dev .
 ```
 proxy.py             # the application (FastAPI): memory, epochs, HTTP
 context.py           # pure context-building functions: tokens, hashes, invariants, window assembly
-static/              # web chat (/chat): chat.html, style.css, app.js — no build, no dependencies
+static/              # web chat (/chat): chat.html, style.css, app.js, sw.js, icons — no build
+android/             # native app (Kotlin + Compose), built separately
 manage.py            # database administration: stats / facts / export / reassign / merge / purge / reindex
 download_model.py    # downloads USER2-small ONNX at image build time
 tests/               # pytest: unit + HTTP integration

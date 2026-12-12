@@ -8,6 +8,18 @@
 
 A built-in web chat and model connection without editing `.env`.
 
+### Android
+- **PWA:** the web chat installs on a phone from Chrome ("Install app"): manifest (standalone,
+  any + maskable icons, "New chat" and "What I remember" shortcuts), a service worker caching the
+  shell with an offline page; `/v1/*` and `/api/*` are never cached. Icons are drawn in code.
+- **Native app** in `android/` (Kotlin 2.0, Jetpack Compose, minSdk 26): streamed answers, infinite
+  chat and auto-continue like the web, model picker from `/v1/models`, proxy URL and key in the
+  settings, slash commands, chat list in DataStore, Markdown without `<think>`, dark/light theme.
+- APK build in GitHub Actions (`.github/workflows/android.yml`): JVM protocol tests, debug APK as an
+  artifact, signed release for `v*` tags (keystore secrets), APKs attached to the release.
+- `android/` is excluded from the proxy image and build artifacts; README explains how to open the
+  port to the local network and allow the IP in `ALLOWED_HOSTS`.
+
 ### Web chat (`/chat`)
 - **A chat in the browser:** `http://127.0.0.1:8081/chat`; a browser opening the proxy root is redirected there (curl and API clients still get JSON). One static file in the image — no extra container, no node, no build step; `WEB_UI=0` disables it.
 - **Infinite chat:** the browser sends the whole history and the proxy keeps it within budget (epochs, summaries, pinned memory). The "last N turns" setting is there for when epochs are not wanted.
