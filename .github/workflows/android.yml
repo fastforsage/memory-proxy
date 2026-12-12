@@ -62,18 +62,27 @@ jobs:
           sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' 2>&1 | tail -20
           sdkmanager --list_installed
 
-      # Компилятор Kotlin пишет файл:строка — по этой строке в логе видно, что править.
-      # Последние строки вывода всегда уходят в аннотацию запуска.
+      # Компилятор Kotlin пишет файл:строка — по этой строке видно, что править.
+      # Шаг идёт с `bash -e`, поэтому падение gradle перехватываем через `|| status=$?`,
+      # а хвост вывода раскладываем на аннотации (они читаемы там, где логи недоступны).
       - name: Unit tests (JVM)
         run: |
-          set -o pipefail
-          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee build.log
-          status=${PIPESTATUS[0]}
+          set +e
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace > build.log 2>&1
+          status=$?
+          echo "gradle exit: $status"
+          tail -n 120 build.log
           if [ "$status" -ne 0 ]; then
-            echo "::error title=Gradle exit::$status"
-            tail -n 80 build.log | sed 's/%/%25/g; s/\r/%0D/g; s/$/%0A/' | split -b 3500 - logpart.
+            grep -E '^e: |error:|FAILURE|Execution failed|What went wrong' build.log | head -n 20 > first-errors.txt
+            tail -n 120 build.log >> first-errors.txt
+            rm -f logpart.*
+            sed 's/\r$//' first-errors.txt | fold -w 3000 > errs.txt
+            split -b 3000 errs.txt logpart. || true
+            i=1
             for f in logpart.*; do
-              echo "::error title=Gradle log::$(cat "$f")"
+              [ -f "$f" ] || continue
+              echo "::error title=Gradle log part $i::$(sed 's/%/%25/g; s/\r/%0D/g' "$f" | sed ':a;N;$!ba;s/\n/%0A/g')"
+              i=$((i+1))
             done
           fi
           exit "$status"
