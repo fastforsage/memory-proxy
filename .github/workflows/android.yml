@@ -1,8 +1,9 @@
 name: Android APK
 
 on:
+  # Любая ветка: APK собирается на каждый PR и на изменения android/** — без ручного запуска.
   push:
-    branches: [ main ]
+    branches: [ '**' ]
     tags: [ 'v*' ]
     paths:
       - 'android/**'
