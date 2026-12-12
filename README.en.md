@@ -18,6 +18,7 @@ Everything runs locally: one SQLite database, an embedding model on the CPU, no 
 ## Contents
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
+- [Web chat](#web-chat)
 - [Connecting clients](#connecting-clients)
 - [Connecting backends](#connecting-backends)
 - [Configuration](#configuration)
@@ -113,6 +114,26 @@ curl http://127.0.0.1:8081/v1/chat/completions \
 ```
 A few seconds later the facts appear in the database. Check with the `/facts` command in a chat or with `docker exec memory-proxy python manage.py facts` (see [Data](#data-viewing-backup-deletion)).
 
+A ready-to-use browser chat lives at **`http://127.0.0.1:8081/chat`** — no separate client needed (see [Web chat](#web-chat)).
+
+---
+
+## Web chat
+
+If you do not want a separate client, the proxy ships with its own chat: open **`http://127.0.0.1:8081/`** in a browser (or go straight to `/chat`; a browser hitting the root is redirected there). The static files live in the image; no extra container, no node, no build step.
+
+What it does:
+- **Infinite chat.** The browser sends the whole history and the proxy keeps it within budget: old turns become epochs with a summary and pinned memory (see [Long chats and context](#long-chats-and-context)). The conversation can go on indefinitely; the backend keeps getting an append-only prefix from its KV cache. Turn it off (e.g. for a very small model) in the settings: then only the last N turns are sent.
+- **Auto-continue.** If an answer was cut off by the token limit (`finish_reason: "length"`), the chat asks the model to continue, up to 8 times.
+- **Slash commands.** `/facts`, `/forget`, `/chats`, `/pull`, `/search`, `/stats` are answered by the proxy and never written to memory (`/help` in the chat).
+- **Model connection settings** (⚙️): model from the backend's `/v1/models`, temperature, response limit, system prompt, theme. Stored in the browser's `localStorage`.
+- **Backend URL without editing `.env` or restarting:** the "URL" field → "Apply on the server". The URL is saved in the database (`settings`) and survives restarts; an empty field restores `LLAMA_URL`. Allowed by default (`WEB_UI_ALLOW_BACKEND=1`); set it to `0` if other people can reach the web chat. `EXTRACT_URL` and `SUMMARY_URL`, when not set explicitly, follow the main URL.
+- **Chat history** lives in the browser (`localStorage`); every chat goes to the proxy with its own `X-OpenWebUI-Chat-Id`, so `/chats`, `/pull` and memory binding behave exactly as with external clients. "Export chat" saves the conversation as Markdown.
+
+The backend URL may be short: `http://host.docker.internal:11434/v1` is completed to `…/v1/chat/completions`.
+
+> The web chat talks to the same proxy, so `Host`/`ALLOWED_HOSTS` checks and the API key apply as usual. `/api/web/*` requests from another origin (`Origin` not matching the proxy address) are rejected. When opening the chat from a host other than `localhost`, add that name to `MEMORY_PROXY_ALLOWED_HOSTS`.
+
 ---
 
 ## Connecting clients
@@ -123,6 +144,10 @@ A few seconds later the facts appear in the database. Check with the `/facts` co
 | `GET` | `/v1/models` | yes* | Forwarded to `LLAMA_URL` with `/chat/completions` replaced by `/models` |
 | `POST` | `/v1/chat/completions` | yes* | Main endpoint with memory, supports `stream: true` |
 | any | other `/v1/*` | yes* | `/v1/embeddings`, `/v1/completions` etc. are forwarded to the backend as is, without memory (`PASSTHROUGH=0` disables this) |
+| `GET` | `/chat` | no | Built-in web chat (see [Web chat](#web-chat)); `WEB_UI=0` makes it a 404 |
+| `GET` | `/api/web/config` | no | Settings for the web chat: backend models, reachability, whether the URL is editable |
+| `GET` | `/api/web/models` | yes* | Backend model list for the picker |
+| `PUT` | `/api/web/backend` | yes* | Change the backend URL without a restart (`WEB_UI_ALLOW_BACKEND=0` forbids it) |
 
 \* only if `API_KEY` (or `API_KEYS`) is set.
 
@@ -136,7 +161,7 @@ A few seconds later the facts appear in the database. Check with the `/facts` co
 # docker-compose.yml (excerpt)
 services:
   memory-proxy:
-    image: fastforsage/memory-proxy:v5.0.1
+    image: fastforsage/memory-proxy:v5.1.0
     container_name: memory-proxy
     restart: unless-stopped
     # no need to publish ports if the client is on the same network
@@ -181,7 +206,7 @@ All clients write to the owner's single memory. The chat is identified by messag
 
 ## Connecting backends
 
-`LLAMA_URL` must point to the **full** path `…/v1/chat/completions`.
+`LLAMA_URL` must point to `…/v1/chat/completions`; the short form `…/v1` is completed automatically.
 
 | Backend | `LLAMA_URL` | Note |
 |---|---|---|
@@ -202,8 +227,8 @@ Background requests (fact extraction, summaries, warm-up) wait while the model i
 
 | Container variable | Taken in `docker-compose.yml` from | Default | Description |
 |---|---|---|---|
-| `LLAMA_URL` | `LLAMA_URL` | `http://127.0.0.1:8080/v1/chat/completions` | Main LLM |
-| `EXTRACT_URL` | `EXTRACT_URL` | = `LLAMA_URL` | LLM for background fact extraction |
+| `LLAMA_URL` | `LLAMA_URL` | `http://127.0.0.1:8080/v1/chat/completions` | Main LLM. The short form `…/v1` is accepted and completed |
+| `EXTRACT_URL` | `EXTRACT_URL` | = the active main URL | LLM for background fact extraction. Empty — follow the URL chosen in the web chat |
 | `EXTRACT_MODEL` | `EXTRACT_MODEL` | model from the client request | Value of the `model` field for extraction |
 | `API_KEY` | `MEMORY_PROXY_API_KEY` | empty (auth off) | Bearer token for `/v1/*` |
 | `USER_MODE` | `USER_MODE` | `single` | `single`: every request belongs to the owner `OWNER`; `multi`: several users (see [Multiple users](#multiple-users)) |
@@ -240,6 +265,8 @@ Background requests (fact extraction, summaries, warm-up) wait while the model i
 | `EXTRACT_MAX_TOKENS` | — | `512` | Maximum response length for fact extraction |
 | `MAX_INPUT_LEN` | — | `200000` | Maximum user message length in characters (otherwise 413 with a clear message) |
 | `MAX_PENDING_COLD` | `MAX_PENDING_COLD` | `32` | Maximum number of background extractions waiting at once. Beyond it new messages are stored but not analysed (a warning is logged) |
+| `WEB_UI` | `WEB_UI` | `1` | Built-in web chat at `/chat`. `0` disables it (page and `/api/web/*` return 404) |
+| `WEB_UI_ALLOW_BACKEND` | `WEB_UI_ALLOW_BACKEND` | `1` | Allow changing the backend URL from the web chat. `0` — only `LLAMA_URL` from the environment |
 | `DB_PATH` | — | `/data/memory.db` | SQLite database path |
 | `MODEL_DIR` | — | `/app/model` | Directory with the ONNX model and tokenizer (already in the image) |
 | `LOG_LEVEL` | — | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
@@ -440,6 +467,9 @@ docker compose pull && docker compose up -d
 ```
 The database schema and vectors migrate automatically at startup. Make a [backup](#backup-without-stopping) before upgrading.
 
+### From v5.0.x to v5.1
+Nothing breaks; replacing the image is enough. Added: the `settings` table (backend URL chosen in the web chat) and the built-in chat at `/chat`; `PRAGMA user_version` is unchanged. Do not want the chat? `WEB_UI=0`. If a backend URL was saved from the web chat, it overrides `LLAMA_URL`; reset it with `PUT /api/web/backend` and `{"url": ""}`.
+
 ### From v4.8 to v5.0.0
 The schema is extended automatically (tables `chat_chain`, `chat_epochs`, `pinned_deltas`); existing data is not touched.
 
@@ -506,6 +536,8 @@ An honest list of what does not work the way you might expect.
 - **Limited multilinguality.** The USER2-small embedding model is trained on Russian and English: queries in Ukrainian, German and other languages find facts stored in Russian noticeably worse. Trigger words for Context Bridge and the history block, the praise/criticism words for style scoring and the service texts in the prompt are Russian only. Fact extraction and storage work in any language. Measurements and options: [the embedding model study](docs/en/design/embedding-model.md).
 - **Prompt injection through memory** is reduced (see [Security](#security)), but the user's own stored text can still influence a weak model.
 - **Single process.** All SQLite queries go through one thread and the style-scoring state lives in process memory: **do not run several uvicorn workers** or several containers on one database.
+- **The web chat keeps its history in the browser** (`localStorage`, together with the settings). Clearing site data wipes the on-screen history (messages stay in the proxy database), and in private mode new messages may not be saved. Different browsers and devices do not see each other's history; memory (facts) is shared because the proxy owns it. Settings are not synced between devices.
+- **Changing the backend URL from the web chat affects every client**: the database and the KV cache are shared. Only the limit cache and the template probe are reset.
 - **Performance.** The embedding model is ~138 MB (fp32, CPU). A v5 measurement on CPU (llama.cpp, Qwen2.5-0.5B, 3000-token budget, 22 turns): on a normal turn only the new turn is recomputed, 82% of tokens come from the cache, no synchronous shifts.
 
 ---
@@ -521,6 +553,11 @@ pytest -q tests/                          # ONNX and the tokenizer are stubbed, 
 MP_REAL_MODEL=./model pytest -q tests/    # the same with the real model
 ```
 Tests: unit tests of pure functions (`tests/test_proxy.py`, `tests/test_context.py`), HTTP tests through `TestClient` with a mock LLM (`tests/test_api.py`: security, commands, stream / non-stream, background extraction), v4.8 (`tests/test_v48.py`: user isolation in `multi`, `<memory>`, `/forget`, retention, migration from v4.7.4), `manage.py` (`tests/test_manage.py`) and v5 (`tests/test_v5_*.py`: budget and limits, single mode and chat detection, immutable prefix, epochs, summaries, warm-up, recall).
+
+Web chat logic (Markdown with escaping, reasoning stripping, history assembly) has its own dependency-free node test:
+```bash
+node tests/web_ui.test.js
+```
 
 Regression on real llama.cpp chat templates (needs `jinja2`):
 ```bash
@@ -549,6 +586,7 @@ docker build -t memory-proxy:dev .
 ```
 proxy.py             # the application (FastAPI): memory, epochs, HTTP
 context.py           # pure context-building functions: tokens, hashes, invariants, window assembly
+static/              # web chat (/chat): chat.html, style.css, app.js — no build, no dependencies
 manage.py            # database administration: stats / facts / export / reassign / merge / purge / reindex
 download_model.py    # downloads USER2-small ONNX at image build time
 tests/               # pytest: unit + HTTP integration

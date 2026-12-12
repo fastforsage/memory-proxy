@@ -9,13 +9,13 @@ import sqlite_vec
 import onnxruntime as ort
 from tokenizers import Tokenizer
 from fastapi import FastAPI, Request, Response, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, FileResponse, RedirectResponse
 from starlette.datastructures import Headers
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 import context as cx
 
-VERSION = "5.0.1"
+VERSION = "5.1.0"
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s [%(levelname)s] %(message)s")
@@ -35,8 +35,16 @@ def _parse_api_keys(spec: str) -> dict:
     return out
 
 
-LLAMA_URL = os.getenv("LLAMA_URL", "http://127.0.0.1:8080/v1/chat/completions")
-EXTRACT_URL = os.getenv("EXTRACT_URL", "") or LLAMA_URL
+def _chat_url(url: str) -> str:
+    """…/v1 или …/v1/ (как обычно копируют из документации Ollama/llama.cpp) → …/v1/chat/completions."""
+    url = (url or "").strip().rstrip("/")
+    return url if url.endswith("/chat/completions") else url + "/chat/completions"
+
+LLAMA_URL = _chat_url(os.getenv("LLAMA_URL", "http://127.0.0.1:8080/v1/chat/completions"))
+# Пусто — «как основной бэкенд»: тогда смена адреса в веб-чате переключает и фоновые запросы.
+ENV_EXTRACT_URL = _chat_url(os.getenv("EXTRACT_URL", "")) if os.getenv("EXTRACT_URL", "").strip() else ""
+ENV_SUMMARY_URL = _chat_url(os.getenv("SUMMARY_URL", "")) if os.getenv("SUMMARY_URL", "").strip() else ""
+EXTRACT_URL = ENV_EXTRACT_URL or LLAMA_URL
 EXTRACT_MODEL = os.getenv("EXTRACT_MODEL", "")
 EXTRACT_MAX_TOKENS = max(64, int(os.getenv("EXTRACT_MAX_TOKENS", "512")))
 DB_PATH = os.getenv("DB_PATH", "/data/memory.db")
@@ -69,6 +77,15 @@ OWNER = (os.getenv("OWNER", "") or "default").strip()[:128]
 CHAT_ID_HEADERS = [h.strip() for h in os.getenv("CHAT_ID_HEADERS", "X-OpenWebUI-Chat-Id").split(",") if h.strip()]
 PASSTHROUGH = os.getenv("PASSTHROUGH", "1") == "1"
 
+# ─── v5.1: веб-чат и подключение к модели ───
+# Веб-чат (/chat) включён по умолчанию: он сам ходит в этот же прокси, поэтому не расширяет доступ к памяти.
+WEB_UI = os.getenv("WEB_UI", "1") == "1"
+# Менять адрес бэкенда из веб-чата (страница настроек). Выключите, если доступ к веб-чату есть у других людей.
+WEB_UI_ALLOW_BACKEND = os.getenv("WEB_UI_ALLOW_BACKEND", "1") == "1"
+CHAT_UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+# Адрес бэкенда можно переопределить в веб-чате без правки .env и перезапуска (SQLite, таблица settings).
+PROXY_WEB_URL = re.sub(r"/v1/chat/completions/?$", "", os.getenv("PROXY_WEB_URL", "") or LLAMA_URL).rstrip("/")
+
 # ─── v5: контекст ───
 CONTEXT_MODE = os.getenv("CONTEXT_MODE", "v5").strip().lower()
 if CONTEXT_MODE not in ("v5", "legacy"):
@@ -86,7 +103,7 @@ ELIDE_KEEP_TURNS = max(1, int(os.getenv("ELIDE_KEEP_TURNS", "2")))
 PROFILE_CH = int(os.getenv("PROFILE_CH", "1500"))
 DELTA_CH = int(os.getenv("DELTA_CH", "600"))
 SUMMARY = os.getenv("SUMMARY", "1") == "1"
-SUMMARY_URL = os.getenv("SUMMARY_URL", "") or EXTRACT_URL
+SUMMARY_URL = ENV_SUMMARY_URL or EXTRACT_URL
 SUMMARY_MODEL = os.getenv("SUMMARY_MODEL", "") or EXTRACT_MODEL
 SUMMARY_MAX_CH = int(os.getenv("SUMMARY_MAX_CH", "2000"))
 SUMMARY_INPUT_MAX = int(os.getenv("SUMMARY_INPUT_MAX", "24000"))
@@ -103,6 +120,45 @@ try:
 except (ValueError, re.error):
     raise RuntimeError("FATAL: MODEL_PROFILES must be a JSON object {\"regex\": {...}}")
 BACKEND_BASE = re.sub(r"/v1/chat/completions/?$", "", LLAMA_URL).rstrip("/")
+
+# ─── v5.1: адрес бэкенда, переопределяемый в веб-чате ───
+# ENV_LLAMA_URL — то, что пришло из окружения; действующий адрес берётся из настроек (таблица settings),
+# если там пусто — из окружения. Смена адреса сбрасывает кэш лимитов и прогрев: LIMITS/KV для другого сервера неверны.
+ENV_LLAMA_URL = LLAMA_URL
+BACKEND = {"url": LLAMA_URL, "base": BACKEND_BASE}
+LIMITS = {"n_ctx": 0, "src": ""}          # лимит контекста, известный из окружения или из ошибок переполнения
+
+def extract_url() -> str:
+    return ENV_EXTRACT_URL or backend_url()
+
+def summary_url() -> str:
+    return ENV_SUMMARY_URL or extract_url()
+
+def backend_base(url: str) -> str:
+    return re.sub(r"/v1/chat/completions/?$", "", url or "").rstrip("/")
+
+def backend_url() -> str:
+    return BACKEND["url"]
+
+def backend_api_base() -> str:
+    """Корень OpenAI-API бэкенда (…/v1): откуда брать /models, /props, /apply-template."""
+    b = BACKEND["base"]
+    return b if b.endswith("/v1") else b + "/v1"
+
+def set_backend(url: str):
+    """Переключить бэкенд. Пустой адрес — вернуть значение из окружения (LLAMA_URL).
+    Принимает и «…/v1», и полный «…/v1/chat/completions». Возвращает True, если адрес изменился."""
+    url = (url or "").strip() or ENV_LLAMA_URL
+    if not re.match(r"^https?://", url, re.I):
+        raise ValueError("Backend URL must start with http:// or https://")
+    url = _chat_url(url)
+    if url == BACKEND["url"]: return False
+    BACKEND.update(url=url, base=backend_base(url))
+    BACKENDS.clear()
+    BACKEND_PROBE.update(ts=0.0, reachable=None, error="")
+    if LIMITS["src"] != "registered": LIMITS.update(n_ctx=0, src="")
+    log.info(f"[Backend] switched to {BACKEND['base'] or url}")
+    return True
 
 DEFAULT_USER = "default"
 # Версия схемы БД (PRAGMA user_version):
@@ -428,6 +484,8 @@ CREATE TABLE IF NOT EXISTS chat_epochs(user_id TEXT NOT NULL, chat_id TEXT NOT N
     PRIMARY KEY(user_id, chat_id, epoch_id));
 CREATE TABLE IF NOT EXISTS pinned_deltas(user_id TEXT NOT NULL, chat_id TEXT NOT NULL, msg_hash TEXT NOT NULL,
     delta TEXT NOT NULL DEFAULT '', fact_ids TEXT DEFAULT '[]', created REAL, PRIMARY KEY(user_id, chat_id, msg_hash));
+-- v5.1: настройки, меняемые из веб-чата без перезапуска (например, адрес бэкенда)
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', ts REAL);
 CREATE VIRTUAL TABLE IF NOT EXISTS vec_facts USING vec0(user_id text partition key, embedding float[384]);
 CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(predicate, object, content='facts', content_rowid='id');
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content, chat_id UNINDEXED, role UNINDEXED, content='messages', content_rowid='id');
@@ -591,6 +649,7 @@ async def retention_loop():
 
 def startup_db():
     init_db()
+    load_settings()
     backfill_vec()
 
 @asynccontextmanager
@@ -1168,7 +1227,7 @@ async def cold_analyze(text: str, user_id: str, chat_id: str, msg_id: int, pre_t
         try:
             # фоновая задача: не занимает слот модели, пока пользователь ждёт ответа (BackgroundGate)
             payload = build_extract_payload(text, original_model)
-            r = await GATE.run(lambda: http.post(EXTRACT_URL, json=payload, timeout=300.0),
+            r = await GATE.run(lambda: http.post(extract_url(), json=payload, timeout=300.0),
                                deadline=time.monotonic() + COLD_RETRY_S)
             if r is None:
                 log.warning(f"[Cold] skipped: model stayed busy with user requests for {COLD_RETRY_S:.0f} s"); return
@@ -1308,10 +1367,10 @@ async def _probe_template(http: httpx.AsyncClient) -> str:
     conv = [{"role": "system", "content": sys_t}, {"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"},
             {"role": "user", "content": "u2"}]
     try:
-        r1 = await http.post(BACKEND_BASE + "/apply-template", json={"messages": conv}, timeout=3.0)
+        r1 = await http.post(backend_api_base() + "/apply-template", json={"messages": conv}, timeout=3.0)
         if r1.status_code == 404: return "native"
         if r1.status_code != 200: return "first_user"           # шаблон отверг system
-        r2 = await http.post(BACKEND_BASE + "/apply-template", timeout=3.0, json={
+        r2 = await http.post(backend_api_base() + "/apply-template", timeout=3.0, json={
             "messages": conv + [{"role": "assistant", "content": "a2"}, {"role": "user", "content": "u3"}]})
         p1, p2 = r1.json().get("prompt", ""), r2.json().get("prompt", "")
         if sys_t not in p1: return "first_user"
@@ -1327,7 +1386,7 @@ async def backend_info(http: httpx.AsyncClient, model: str) -> dict:
             "system_mode": ov.get("system_mode", ""), "date_kw": False, "probed": True, "ts": time.time()}
     template = ""
     try:
-        r = await http.get(BACKEND_BASE + "/props", timeout=2.0)
+        r = await http.get(backend_api_base() + "/props", timeout=2.0)
         if r.status_code == 200:
             j = r.json()
             template = j.get("chat_template") or ""
@@ -1335,7 +1394,7 @@ async def backend_info(http: httpx.AsyncClient, model: str) -> dict:
                 n = (j.get("default_generation_settings") or {}).get("n_ctx") or j.get("n_ctx")
                 if isinstance(n, int) and n > 0: info["n_ctx"], info["src"] = n, "llama.cpp /props"
         if not info["n_ctx"]:
-            r = await http.get(BACKEND_BASE + "/v1/models", timeout=2.0)
+            r = await http.get(backend_api_base() + "/models", timeout=2.0)
             if r.status_code == 200:
                 for d in r.json().get("data") or []:
                     if isinstance(d, dict) and (d.get("id") == model or not model) and isinstance(d.get("max_model_len"), int):
@@ -1578,6 +1637,26 @@ def load_state(user_id: str, chat_id: str, hashes: list, memory_default: bool) -
             deltas[h] = (d, set(json.loads(fids or "[]")))
     return {"active": active, "ready": ready, "deltas": deltas}
 
+# ─── v5.1: настройки (таблица settings) ───
+def get_setting(key: str, default: str = "") -> str:
+    row = _conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row[0] if row and row[0] is not None else default
+
+def put_setting(key: str, value: str):
+    with _conn:
+        _conn.execute("INSERT INTO settings(key, value, ts) VALUES (?,?,?) "
+                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value, ts=excluded.ts", (key, value or "", time.time()))
+
+def load_settings():
+    """При старте: адрес бэкенда из таблицы settings перекрывает LLAMA_URL из окружения."""
+    try:
+        saved = get_setting("backend_url", "")
+    except sqlite3.OperationalError:
+        return
+    if saved and saved != ENV_LLAMA_URL:
+        BACKEND.update(url=saved, base=backend_base(saved))
+        log.info(f"[Backend] using URL saved in settings: {BACKEND['base'] or saved}")
+
 # ─── v5: фоновые задачи уступают пользователю ───
 class BackgroundGate:
     """Фоновые LLM-запросы (извлечение фактов, саммари, прогрев) ждут, пока нет пользовательских запросов, и
@@ -1649,7 +1728,7 @@ def build_summary_payload(prev: str, transcript: str, model: str) -> dict:
 
 async def _summary_call(http: httpx.AsyncClient, prev: str, transcript: str, model: str):
     async def call():
-        r = await http.post(SUMMARY_URL, json=build_summary_payload(prev, transcript, model), timeout=600.0)
+        r = await http.post(summary_url(), json=build_summary_payload(prev, transcript, model), timeout=600.0)
         if r.status_code != 200: raise RuntimeError(f"status {r.status_code}")
         return cx.strip_think(r.json()["choices"][0]["message"]["content"] or "")
     return await GATE.run(call)
@@ -1763,7 +1842,7 @@ async def prepare_epoch(http: httpx.AsyncClient, user_id: str, chat_id: str, pla
             if plan.model: body["model"] = plan.model
             if plan.info.get("date_kw"):
                 body["chat_template_kwargs"] = {"date_string": new["date_string"], **(body.get("chat_template_kwargs") or {})}
-            r = await GATE.run(lambda: http.post(LLAMA_URL, json=body, timeout=900.0))
+            r = await GATE.run(lambda: http.post(backend_url(), json=body, timeout=900.0))
             if r is not None: STATS["warmup"] += 1
         await db(mark_ready, user_id, chat_id, new["epoch_id"])
         log.info(f"[Context] epoch ready chat={chat_id[:12]} cut {e['cut_pos']}→{c}, summary {len(summary)} ch")
@@ -1858,9 +1937,9 @@ def json_error(msg: str, status: int, code: str = None) -> Response:
 def backend_error(e: Exception, what: str = "LLM backend") -> Response:
     """Бэкенд недоступен: пользователь видит, куда прокси пытался подключиться и что проверить."""
     if isinstance(e, httpx.TimeoutException):
-        msg = f"memory-proxy: the {what} at {BACKEND_BASE} did not answer in time ({type(e).__name__})."
+        msg = f"memory-proxy: the {what} at {backend_base(backend_url()) or backend_url()} did not answer in time ({type(e).__name__})."
         return error_response(msg, 504, "backend_timeout")
-    msg = (f"memory-proxy: cannot reach the {what} at {BACKEND_BASE} ({type(e).__name__}: {e}). "
+    msg = (f"memory-proxy: cannot reach the {what} at {backend_base(backend_url()) or backend_url()} ({type(e).__name__}: {e}). "
            "Check that the model server is running and that LLAMA_URL points to it.")
     return error_response(msg, 502, "backend_unavailable")
 
@@ -1878,7 +1957,7 @@ async def forward(http: httpx.AsyncClient, body: dict, on_complete=None, on_usag
             except Exception as e: log.warning(f"on_finish: {e}")
     if body.get("stream"):
         try:
-            req = http.build_request("POST", LLAMA_URL, json=body)
+            req = http.build_request("POST", backend_url(), json=body)
             upstream = await http.send(req, stream=True)
         except httpx.HTTPError as e:
             finish(); return backend_error(e)
@@ -1913,7 +1992,7 @@ async def forward(http: httpx.AsyncClient, body: dict, on_complete=None, on_usag
                     # бэкенд оборвал стрим: клиент получает ошибку и корректный конец потока, обрывок не сохраняется
                     failed = True
                     log.warning(f"[Stream] backend stream broke: {type(e).__name__}: {e}")
-                    err = {"message": f"memory-proxy: the LLM backend at {BACKEND_BASE} broke the stream "
+                    err = {"message": f"memory-proxy: the LLM backend at {backend_base(backend_url())} broke the stream "
                                       f"({type(e).__name__}). The answer is incomplete, try again.",
                            "type": "server_error", "code": "backend_stream_error"}
                     yield b"\n\ndata: " + orjson.dumps({"error": err}) + b"\n\ndata: [DONE]\n\n"
@@ -1935,7 +2014,7 @@ async def forward(http: httpx.AsyncClient, body: dict, on_complete=None, on_usag
         return resp
 
     try:
-        r = await http.post(LLAMA_URL, json=body)
+        r = await http.post(backend_url(), json=body)
     except httpx.HTTPError as e:
         finish(); return backend_error(e)
     if r.status_code == 200:
@@ -1944,7 +2023,7 @@ async def forward(http: httpx.AsyncClient, body: dict, on_complete=None, on_usag
         except orjson.JSONDecodeError:
             finish()
             log.warning(f"[Backend] invalid JSON in a 200 answer: {r.content[:200]!r}")
-            return error_response(f"memory-proxy: the LLM backend at {BACKEND_BASE} returned a broken answer "
+            return error_response(f"memory-proxy: the LLM backend at {backend_base(backend_url())} returned a broken answer "
                                   f"(not valid JSON, {len(r.content)} bytes). Try again or check the model server log.",
                                   502, "backend_bad_response")
         try:
@@ -1987,20 +2066,53 @@ async def probe_backend(http: httpx.AsyncClient) -> dict:
     now = time.monotonic()
     if now - BACKEND_PROBE["ts"] > 15:
         try:
-            r = await http.get(LLAMA_URL.replace("/chat/completions", "/models"), timeout=2.0)
+            r = await http.get(backend_api_base() + "/models", timeout=2.0)
             BACKEND_PROBE.update(reachable=r.status_code < 500, error="" if r.status_code < 500 else f"HTTP {r.status_code}")
         except httpx.HTTPError as e:
             BACKEND_PROBE.update(reachable=False, error=f"{type(e).__name__}: {e}"[:200])
         BACKEND_PROBE["ts"] = now
-    return {"url": BACKEND_BASE, "reachable": BACKEND_PROBE["reachable"], **({"error": BACKEND_PROBE["error"]} if BACKEND_PROBE["error"] else {})}
+    return {"url": backend_base(backend_url()), "reachable": BACKEND_PROBE["reachable"], **({"error": BACKEND_PROBE["error"]} if BACKEND_PROBE["error"] else {})}
 
 @app.get("/")
-async def root():
-    """Кто открыл адрес прокси в браузере — видит, что это и куда подключать клиента, а не 404."""
-    return {"name": "memory-proxy", "version": VERSION,
-            "message": "OpenAI-compatible proxy with long-term memory. Point your chat client at this address + /v1 "
-                       "(e.g. http://localhost:8081/v1) and use API_KEY as the key. Type /help in a chat for commands.",
-            "endpoints": ["/v1/chat/completions", "/v1/models", "/health"]}
+async def root(request: Request):
+    """Кто открыл адрес прокси в браузере — видит, что это и куда подключать клиента, а не 404.
+    Браузер (Accept: text/html) при включённом веб-чате сразу попадает в /chat."""
+    if WEB_UI and "text/html" in request.headers.get("accept", ""):
+        return RedirectResponse("/chat", status_code=307)
+    out = {"name": "memory-proxy", "version": VERSION,
+           "message": "OpenAI-compatible proxy with long-term memory. Point your chat client at this address + /v1 "
+                      "(e.g. http://localhost:8081/v1) and use API_KEY as the key. Type /help in a chat for commands.",
+           "endpoints": ["/v1/chat/completions", "/v1/models", "/health"]}
+    if WEB_UI:
+        out["endpoints"].append("/chat")
+        out["message"] += " Built-in web chat: /chat"
+    return out
+
+# ─── v5.1: встроенный веб-чат ───
+# Статика лежит в static/ и раздаётся этим же приложением: отдельного контейнера и сборки нет.
+@app.get("/chat")
+async def web_chat():
+    _web_ready()
+    path = os.path.join(CHAT_UI_DIR, "chat.html")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=500, detail="memory-proxy: static/chat.html is missing from the image")
+    return FileResponse(path, media_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-cache"})
+
+@app.get("/chat/manifest.webmanifest")
+async def web_manifest():
+    _web_ready()
+    return FileResponse(os.path.join(CHAT_UI_DIR, "manifest.webmanifest"), media_type="application/manifest+json")
+
+@app.get("/chat/{name:path}")
+async def web_assets(name: str):
+    _web_ready()
+    # только файлы из static/: никаких .. и абсолютных путей
+    target = os.path.realpath(os.path.join(CHAT_UI_DIR, name))
+    if os.path.commonpath([target, os.path.realpath(CHAT_UI_DIR)]) != os.path.realpath(CHAT_UI_DIR) \
+            or not os.path.isfile(target) or name.endswith(".html"):
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(target, headers={"Cache-Control": "no-cache"})
 
 @app.get("/health")
 async def health(request: Request):
@@ -2022,10 +2134,92 @@ async def models(request: Request):
     check_auth(request)
     http: httpx.AsyncClient = request.app.state.http
     try:
-        r = await http.get(LLAMA_URL.replace("/chat/completions", "/models"), timeout=10.0)
+        r = await http.get(backend_api_base() + "/models", timeout=10.0)
         return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type", "application/json"))
     except httpx.HTTPError as e:
         return backend_error(e)
+
+# ─── v5.1: API для веб-чата (/chat) ───
+# Браузер ходит в этот же прокси, поэтому проверка Host работает как обычно; отдельно закрываем CSRF:
+# запрос с чужого сайта (Sec-Fetch-Site: cross-site / same-site) к /api/web/* отклоняется, даже если ключа нет.
+def check_web_origin(request: Request):
+    if request.headers.get("sec-fetch-site", "") not in ("cross-site", "same-site"):
+        return
+    origin = request.headers.get("origin", "")
+    host = request.headers.get("host", "")
+    try:
+        o = httpx.URL(origin)
+    except Exception:
+        raise HTTPException(status_code=403, detail="Cross-site request blocked")
+    if not origin or o.netloc != host:
+        raise HTTPException(status_code=403, detail="memory-proxy: cross-site request blocked (web UI is same-origin only)")
+
+async def fetch_models(http: httpx.AsyncClient) -> list:
+    try:
+        r = await http.get(backend_api_base() + "/models", timeout=5.0)
+        if r.status_code != 200:
+            return []
+        data = orjson.loads(r.content).get("data") or []
+        return [d["id"] for d in data if isinstance(d, dict) and isinstance(d.get("id"), str)]
+    except Exception:
+        return []
+
+async def web_config(http: httpx.AsyncClient) -> dict:
+    probe = await probe_backend(http)
+    return {
+        "version": VERSION,
+        "web_ui": WEB_UI,
+        "auth_required": bool(API_KEY or USER_KEYS),
+        "user_mode": USER_MODE,
+        "backend": {"url": BACKEND["url"], "base": BACKEND["base"] or BACKEND["url"],
+                    "env_url": ENV_LLAMA_URL, "reachable": probe["reachable"],
+                    **({"error": probe["error"]} if probe.get("error") else {}),
+                    "editable": WEB_UI_ALLOW_BACKEND},
+        "models": await fetch_models(http),
+        "context": {"compress_at": COMPRESS_AT, "context_limit": LIMITS["n_ctx"] or CONTEXT_LIMIT,
+                    "context_mode": CONTEXT_MODE, "summary": SUMMARY},
+    }
+
+def _web_ready():
+    if not WEB_UI:
+        raise HTTPException(status_code=404, detail="memory-proxy: web UI is disabled (WEB_UI=0).")
+
+@app.get("/api/web/config")
+async def web_config_get(request: Request):
+    _web_ready()
+    check_web_origin(request)
+    return await web_config(request.app.state.http)
+
+@app.get("/api/web/models")
+async def web_models(request: Request):
+    _web_ready()
+    check_auth(request)
+    check_web_origin(request)
+    return {"models": await fetch_models(request.app.state.http), "backend": BACKEND["base"] or BACKEND["url"]}
+
+@app.put("/api/web/backend")
+async def web_set_backend(request: Request):
+    _web_ready()
+    check_auth(request)
+    check_web_origin(request)
+    if not WEB_UI_ALLOW_BACKEND:
+        raise HTTPException(status_code=403, detail="memory-proxy: changing the backend from the web UI is disabled (WEB_UI_ALLOW_BACKEND=0).")
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="memory-proxy: invalid JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="memory-proxy: body must be a JSON object")
+    try:
+        changed = await db(set_backend, body.get("url"))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"memory-proxy: {e}")
+    if changed:
+        target = BACKEND["url"] if BACKEND["url"] else ENV_LLAMA_URL
+        await db(put_setting, "backend_url", "" if target == ENV_LLAMA_URL else target)
+    cfg = await web_config(request.app.state.http)
+    cfg["changed"] = changed
+    return cfg
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request):
@@ -2188,7 +2382,7 @@ async def passthrough(path: str, request: Request):
     http: httpx.AsyncClient = request.app.state.http
     headers = {k: v for k, v in request.headers.items() if k.lower() in ("content-type", "accept")}
     try:
-        req = http.build_request(request.method, f"{BACKEND_BASE}/v1/{path}", params=dict(request.query_params),
+        req = http.build_request(request.method, f"{backend_api_base()}/{path}", params=dict(request.query_params),
                                  content=await request.body(), headers=headers)
         up = await http.send(req, stream=True)
     except httpx.HTTPError as e:

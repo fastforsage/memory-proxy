@@ -1,6 +1,6 @@
 services:
   memory-proxy:
-    image: fastforsage/memory-proxy:v5.0.1
+    image: fastforsage/memory-proxy:v5.1.0
     container_name: memory-proxy
     ports:
       - "127.0.0.1:8081:8081"
@@ -32,6 +32,10 @@ services:
       - EXTRACT_URL=${EXTRACT_URL:-}
       - EXTRACT_MODEL=${EXTRACT_MODEL:-}
       - MAX_PENDING_COLD=${MAX_PENDING_COLD:-32}
+      # Встроенный веб-чат на /chat (0 — выключить)
+      - WEB_UI=${WEB_UI:-1}
+      # Разрешить менять адрес модели из веб-чата (0 — только LLAMA_URL из .env)
+      - WEB_UI_ALLOW_BACKEND=${WEB_UI_ALLOW_BACKEND:-1}
       - LOG_LEVEL=INFO
     volumes:
       - ./data:/data

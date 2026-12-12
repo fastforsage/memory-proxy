@@ -4,6 +4,34 @@
 
 > English translation of [`CHANGELOG.md`](CHANGELOG.md). If the two differ, the Russian original is authoritative.
 
+## v5.1.0 — 2026-12-12
+
+A built-in web chat and model connection without editing `.env`.
+
+### Web chat (`/chat`)
+- **A chat in the browser:** `http://127.0.0.1:8081/chat`; a browser opening the proxy root is redirected there (curl and API clients still get JSON). One static file in the image — no extra container, no node, no build step; `WEB_UI=0` disables it.
+- **Infinite chat:** the browser sends the whole history and the proxy keeps it within budget (epochs, summaries, pinned memory). The "last N turns" setting is there for when epochs are not wanted.
+- **Auto-continue:** on `finish_reason: "length"` the chat asks the model to continue (up to 8 times) and marks the message.
+- **Slash commands** (`/facts`, `/forget`, `/chats`, `/pull`, `/search`, `/stats`, `/help`): the proxy answers, nothing is written to memory.
+- **Settings** (⚙️): model from `/v1/models`, temperature, response limit, system prompt, theme; proxy URL and API key. Everything stays in the browser's `localStorage`.
+- **Chat history** in the browser, Markdown export, stop generation, regenerate and delete a message, copy, Markdown rendering with code blocks, `<think>` stripping, mobile layout.
+
+### Model connection
+- **Change the backend URL from the web chat:** `PUT /api/web/backend`. Stored in the new `settings` table, survives restarts; an empty value restores `LLAMA_URL`. `WEB_UI_ALLOW_BACKEND=0` locks it to `.env`.
+- Switching clears the context-limit cache (`n_ctx`) and the chat-template probe: they described the previous server.
+- `LLAMA_URL` (and `EXTRACT_URL`, `SUMMARY_URL`) accept the short form `…/v1`: `/chat/completions` is appended. A malformed URL (not `http(s)://`) returns 400 with a message.
+- `EXTRACT_URL` / `SUMMARY_URL`, when not set explicitly, follow the active URL: fact extraction and summaries do not stay on the old backend.
+
+### HTTP
+- `GET /api/web/config` — models, backend reachability, whether a key is required, whether the URL is editable. No key required (the client has to know about the 401), same-origin check applied.
+- `GET /api/web/models`, `GET /chat`, `/chat/app.js`, `/chat/style.css`, `/chat/manifest.webmanifest`. Static files are served only from `static/` (no `..`), arbitrary `.html` paths are closed.
+- `GET /` mentions `/chat`.
+- `/api/web/*` reject cross-origin requests (403) even without `API_KEY`.
+
+### Tests
+- 236 → 260: `tests/test_v51_web.py` (static files and directory escape, CSRF, config, switching and persisting the URL, restore after restart, background requests follow the new URL, URL normalisation).
+- `tests/web_ui.test.js` — client logic on node (Markdown and escaping, `<think>`, history assembly); CI runs it and the image smoke test checks `/chat` and `/api/web/*`.
+
 ## v5.0.1 — 2026-11-27
 
 Fixes from UX testing: a live run with an Open WebUI-like client, the OpenAI SDK, SillyTavern, an agent with tools, `manage.py` and a stopped/crashing backend (llama.cpp, Qwen2.5-0.5B and 1.5B). v5.0.0 passed 58 of 78 checks, v5.0.1 passes 80 of 80. Report: [`docs/en/audit/v5.0.1-ux.md`](docs/en/audit/v5.0.1-ux.md).

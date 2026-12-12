@@ -31,6 +31,9 @@ jobs:
       - name: Unit + HTTP integration tests (ONNX stubbed)
         run: pytest -q tests/
 
+      - name: Web chat client logic (markdown, escaping, history)
+        run: node tests/web_ui.test.js
+
   docker:
     # Образ собирается и проверяется на каждом push, но публикуется только по тегу v*
     needs: test
@@ -81,6 +84,11 @@ jobs:
                -d '{"messages":[{"role":"user","content":"/facts"}]}' \
                http://localhost:8081/v1/chat/completions > facts.json
           grep -q '`default`' facts.json && ! grep -q 'ci-user' facts.json
+          # встроенный веб-чат: страница, ассеты и конфиг (без ключа — только конфиг)
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/chat/app.js)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8081/api/web/models)" = 401
+          curl -fsS http://localhost:8081/api/web/config | grep -q '"web_ui":true'
           # manage.py есть в образе и видит базу (context.py тоже в образе — иначе прокси бы не стартовал)
           docker exec mp python manage.py stats
           docker exec mp python manage.py merge --into default

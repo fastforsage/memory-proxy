@@ -1,0 +1,16 @@
+{
+  "name": "memory-proxy chat",
+  "short_name": "memproxy",
+  "start_url": "/chat",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#0f1115",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='96' fill='%230f1115'/><text x='256' y='370' font-size='300' text-anchor='middle'>%F0%9F%A7%A0</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

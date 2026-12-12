@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>memory-proxy — чат</title>
+<meta name="color-scheme" content="dark light">
+<link rel="manifest" href="/chat/manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🧠</text></svg>">
+<link rel="stylesheet" href="/chat/style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <span class="brand-logo">🧠</span>
+      <div>
+        <div class="brand-name">memory-proxy</div>
+        <div class="brand-sub" id="brand-sub">чат с долгой памятью</div>
+      </div>
+      <button class="icon-btn" id="btn-close-sidebar" title="Закрыть меню" aria-label="Закрыть меню">✕</button>
+    </div>
+
+    <button class="new-chat" id="btn-new-chat" title="Новый чат">＋ Новый чат</button>
+
+    <div class="chats-head">Чаты</div>
+    <div class="chats" id="chats"></div>
+
+    <div class="sidebar-footer">
+      <div class="status" id="status" title="Состояние подключения">
+        <span class="dot" id="status-dot"></span><span id="status-text">проверяю…</span>
+      </div>
+      <button class="sidebar-link" id="btn-settings">⚙️ Настройки</button>
+      <button class="sidebar-link" id="btn-help">📖 Команды</button>
+      <button class="sidebar-link" id="btn-export">⬇️ Экспорт чата</button>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim"></div>
+
+  <main id="main">
+    <header id="topbar">
+      <button class="icon-btn" id="btn-menu" title="Чаты" aria-label="Чаты">☰</button>
+      <div class="chat-title" id="chat-title">Новый чат</div>
+      <div class="badges">
+        <span class="badge" id="badge-model" title="Модель">—</span>
+        <span class="badge badge-mem" id="badge-mem" title="Бесконечный чат: всю историю сжимает прокси">∞ память</span>
+      </div>
+      <button class="icon-btn" id="btn-settings-2" title="Настройки" aria-label="Настройки">⚙️</button>
+    </header>
+
+    <div id="messages" aria-live="polite"></div>
+
+    <footer id="composer">
+      <div class="composer-inner">
+        <textarea id="input" rows="1" aria-label="Сообщение"
+          placeholder="Напишите сообщение…  (Enter — отправить, Shift+Enter — перенос строки, / — команды)"></textarea>
+        <button class="send" id="btn-send" title="Отправить">➤</button>
+      </div>
+      <div class="composer-foot">
+        <span id="hint">Enter — отправить · /help — команды памяти</span>
+        <span id="counter"></span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<!-- ─────────── Настройки ─────────── -->
+<dialog id="dlg-settings">
+  <form method="dialog" class="dlg">
+    <header class="dlg-head">
+      <h2>Настройки</h2>
+      <button class="icon-btn" value="close" title="Закрыть">✕</button>
+    </header>
+    <div class="dlg-body">
+      <section>
+        <h3>Подключение к прокси</h3>
+        <p class="muted">Адрес этого прокси и ключ доступа. Ключ хранится только в этом браузере.</p>
+        <label>Адрес прокси
+          <input id="set-proxy" type="url" placeholder="http://localhost:8081" autocomplete="off">
+        </label>
+        <label>API-ключ
+          <input id="set-key" type="password" placeholder="MEMORY_PROXY_API_KEY (если задан)" autocomplete="off">
+        </label>
+      </section>
+
+      <section>
+        <h3>Бэкенд модели</h3>
+        <p class="muted" id="backend-hint">Запросы прокси отправляет на этот адрес. Пусто — взять из LLAMA_URL.</p>
+        <label>URL (…/v1/chat/completions)
+          <input id="set-backend" type="url" placeholder="http://host.docker.internal:8080/v1/chat/completions" autocomplete="off">
+        </label>
+        <div class="row">
+          <button type="button" class="btn" id="btn-apply-backend">Применить на сервере</button>
+          <span class="muted" id="backend-state"></span>
+        </div>
+      </section>
+
+      <section>
+        <h3>Модель</h3>
+        <label>Модель
+          <span class="row">
+            <input id="set-model" list="model-list" placeholder="test-model" autocomplete="off">
+            <button type="button" class="btn" id="btn-refresh-models" title="Обновить список моделей">↻</button>
+          </span>
+          <datalist id="model-list"></datalist>
+        </label>
+        <div class="grid2">
+          <label>Температура <output id="out-temp">0.7</output>
+            <input id="set-temp" type="range" min="0" max="2" step="0.05" value="0.7">
+          </label>
+          <label>Лимит ответа, токенов
+            <input id="set-maxtok" type="number" min="0" step="64">
+          </label>
+        </div>
+        <label>System prompt (необязательно)
+          <textarea id="set-system" rows="3" placeholder="Ты — полезный ассистент…"></textarea>
+        </label>
+      </section>
+
+      <section>
+        <h3>Бесконечный чат</h3>
+        <label class="check">
+          <input id="set-infinite" type="checkbox">
+          <span>Отправлять всю историю и опираться на эпохи прокси
+            <small>Прокси сам сжимает старую часть в саммари и держит память. Выключено — в модель уходят только последние ходы.</small>
+          </span>
+        </label>
+        <label class="check">
+          <input id="set-autocontinue" type="checkbox">
+          <span>Автопродолжение
+            <small>Если ответ оборвался по лимиту токенов — продолжить генерацию автоматически (до 8 раз).</small>
+          </span>
+        </label>
+        <label>Показывать в модель последних ходов
+          <input id="set-window" type="number" min="2" max="200" step="2" value="40">
+          <small class="muted">Используется, только когда «бесконечный чат» выключен.</small>
+        </label>
+      </section>
+
+      <section>
+        <h3>Вид</h3>
+        <label>Тема
+          <select id="set-theme">
+            <option value="auto">Как в системе</option>
+            <option value="dark">Тёмная</option>
+            <option value="light">Светлая</option>
+          </select>
+        </label>
+        <button type="button" class="btn danger" id="btn-reset-settings">Сбросить настройки</button>
+      </section>
+    </div>
+    <footer class="dlg-foot">
+      <span class="muted" id="dlg-note"></span>
+      <button class="btn primary" value="close">Готово</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- ─────────── Команды ─────────── -->
+<dialog id="dlg-help">
+  <form method="dialog" class="dlg">
+    <header class="dlg-head"><h2>Команды памяти</h2><button class="icon-btn" value="close">✕</button></header>
+    <div class="dlg-body">
+      <p class="muted">Команда должна занимать всё сообщение. Ответ приходит от прокси, в память он не пишется.</p>
+      <table class="cmds">
+        <tr><td><code>/help</code></td><td>список команд</td></tr>
+        <tr><td><code>/facts</code></td><td>что прокси помнит о вас</td></tr>
+        <tr><td><code>/search &lt;текст&gt;</code></td><td>поиск по памяти</td></tr>
+        <tr><td><code>/chats</code></td><td>последние чаты</td></tr>
+        <tr><td><code>/pull &lt;N&gt;</code></td><td>сообщения чата N</td></tr>
+        <tr><td><code>/forget &lt;текст|#id&gt;</code></td><td>удалить факт из памяти</td></tr>
+        <tr><td><code>/stats</code></td><td>статистика памяти</td></tr>
+      </table>
+      <p class="muted">Полный список — в <code>/help</code>: он отвечает с учётом вашей версии прокси.</p>
+    </div>
+    <footer class="dlg-foot"><button class="btn primary" value="close">Понятно</button></footer>
+  </form>
+</dialog>
+
+<template id="tpl-msg">
+  <div class="msg">
+    <div class="avatar"></div>
+    <div class="bubble-wrap">
+      <div class="meta"><span class="who"></span><span class="time"></span><span class="tag"></span></div>
+      <div class="bubble markdown"></div>
+      <div class="msg-actions">
+        <button class="link" data-act="copy">Копировать</button>
+        <button class="link" data-act="regenerate">Перегенерировать</button>
+        <button class="link" data-act="delete">Удалить</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<div id="toast" role="status"></div>
+
+<script src="/chat/app.js"></script>
+</body>
+</html>
