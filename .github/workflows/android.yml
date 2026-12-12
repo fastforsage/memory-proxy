@@ -36,12 +36,27 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK ставим сами: сторонние setup-action'ы отстают от Node 24 и падают.
+      # commandline-tools 13114758 — стабильный архив; версия SDK задаётся ниже.
+      - name: Install Android SDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o cmdline.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
+          unzip -q cmdline.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
       - name: Accept licenses and install SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools' > /dev/null
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+          sdkmanager --list_installed
 
       - name: Unit tests (JVM)
         run: ./gradlew --no-daemon testDebugUnitTest
