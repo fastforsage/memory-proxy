@@ -154,7 +154,11 @@ On iOS it is the same: Share → "Add to Home Screen".
 ### 2. Native app (Kotlin + Compose)
 
 The project lives in [`android/`](android/); the APK is built by Gradle or GitHub Actions
-(`.github/workflows/android.yml`), and the ready file is in the run's artifacts.
+(`.github/workflows/android.yml`). To get the ready file: **Actions** → the **Android APK** run →
+**Artifacts** → `memory-proxy-chat-debug` (`app-debug.apk`, ~16 MB), then
+`adb install -r app-debug.apk` or open the file on the phone. Artifact downloads require a
+signed-in GitHub user (browser or `gh run download -n memory-proxy-chat-debug`). Details in
+[`android/README.md`](android/README.md).
 
 ```bash
 cd android

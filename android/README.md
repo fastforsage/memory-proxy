@@ -31,8 +31,35 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-APK также собирается в GitHub Actions (`.github/workflows/android.yml`) — готовый файл лежит
-в артефактах запуска (`app-debug.apk`, для тега `v*` — ещё и подписанный release).
+### APK из GitHub Actions
+
+Workflow [`.github/workflows/android.yml`](../.github/workflows/android.yml) собирается на каждый
+push в `android/**` и на теги `v*`. Что делать:
+
+1. Вкладка **Actions** → запуск **Android APK** (зелёная галочка) → блок **Artifacts** →
+   `memory-proxy-chat-debug` (внутри `app-debug.apk`, ~16 МБ).
+2. Скачать архив можно только из браузера под своей учётной записью; по ссылке из CLI нужен токен:
+
+```bash
+GH_TOKEN=… gh run download -R <владелец>/memory-proxy -n memory-proxy-chat-debug
+# если у вас стоит gh и вы авторизованы — просто
+gh run download -n memory-proxy-chat-debug
+```
+
+3. Открыть `app-debug.apk` на телефоне (разрешить установку из этого источника) или
+   `adb install -r app-debug.apk`.
+
+Debug-APK самодостаточен: `applicationId` у него `ru.memoryproxy.chat.debug`, поэтому он
+ставится рядом с release-версией. Адрес прокси по умолчанию — `http://127.0.0.1:8081`,
+для телефона его нужно поменять в настройках приложения на `http://<IP сервера>:8081`.
+
+Для тега `v*` в том же запуске собирается release-APK; если заданы секреты
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD` — он подписан и приложен к GitHub Release. При обычном push
+release тоже собирается (неподписанным) — чтобы ошибки R8/proguard всплывали до релиза.
+
+Если сборка упала, первые ошибки компилятора Kotlin видны в блоке **Annotations** запуска
+(файл:строка), без скачивания логов.
 
 ### Подпись release
 

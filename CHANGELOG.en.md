@@ -15,8 +15,10 @@ A built-in web chat and model connection without editing `.env`.
 - **Native app** in `android/` (Kotlin 2.0, Jetpack Compose, minSdk 26): streamed answers, infinite
   chat and auto-continue like the web, model picker from `/v1/models`, proxy URL and key in the
   settings, slash commands, chat list in DataStore, Markdown without `<think>`, dark/light theme.
-- APK build in GitHub Actions (`.github/workflows/android.yml`): JVM protocol tests, debug APK as an
-  artifact, signed release for `v*` tags (keystore secrets), APKs attached to the release.
+- APK build in GitHub Actions (`.github/workflows/android.yml`): JVM protocol tests, debug APK as a
+  run artifact (build is green, `app-debug.apk` ~16 MB), release (R8) verified on every push, signed
+  release for `v*` tags (keystore secrets) attached to the release. Compiler errors are surfaced as
+  run annotations, so no log download is needed.
 - `android/` is excluded from the proxy image and build artifacts; README explains how to open the
   port to the local network and allow the IP in `ALLOWED_HOSTS`.
 

@@ -152,7 +152,10 @@ curl http://127.0.0.1:8081/v1/chat/completions \
 ### 2. Нативное приложение (Kotlin + Compose)
 
 Проект в каталоге [`android/`](android/), APK собирается Gradle или GitHub Actions
-(`.github/workflows/android.yml`), готовый файл — в артефактах запуска.
+(`.github/workflows/android.yml`). Готовый файл: **Actions** → запуск **Android APK** →
+**Artifacts** → `memory-proxy-chat-debug` (`app-debug.apk`, ~16 МБ). Скачивание артефакта
+доступно авторизованному пользователю GitHub (в браузере либо `gh run download -n memory-proxy-chat-debug`),
+затем `adb install -r app-debug.apk` или открыть файл на телефоне. Подробнее — [`android/README.md`](android/README.md).
 
 ```bash
 cd android
